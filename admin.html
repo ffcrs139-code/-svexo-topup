@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ne"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Svexo Admin</title>
+<style>
+:root{--bg:#0f0d22;--card:#1a1740;--tx:#eeecff;--mu:#a29fc8;--pr:#7c4dff;--bd:#2d2a5c;--ok:#12a150;--er:#e5484d;--wa:#e8890c;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,sans-serif;padding:0 0 40px}
+.w{max-width:620px;margin:auto;padding:0 14px}header{background:var(--card);border-bottom:1px solid var(--bd);position:sticky;top:0;z-index:5}header .w{display:flex;justify-content:space-between;align-items:center;height:54px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0}h2{font-size:16px;margin:0 0 10px}
+input{width:100%;padding:11px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit;margin:4px 0 10px}
+.btn{border:0;border-radius:10px;background:var(--pr);color:#fff;font-weight:700;padding:11px 14px;cursor:pointer;width:100%;font-size:14px}.btn.s{width:auto;padding:8px 12px;font-size:13px}.g{background:var(--ok)}.r{background:var(--er)}.o{background:none;border:1px solid var(--bd)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stats div{background:var(--bg);border-radius:10px;padding:10px;text-align:center;font-size:12px;color:var(--mu)}.stats b{display:block;font-size:19px;color:#fff}
+.tabs{display:flex;gap:6px;margin-bottom:8px}.tabs button{flex:1;padding:8px 2px;border-radius:8px;border:1px solid var(--bd);background:none;color:var(--tx);font-size:12px;cursor:pointer}.tabs button.on{background:var(--pr);border-color:var(--pr)}
+.ord{border-top:1px solid var(--bd);padding:12px 0}.ord:first-child{border:0}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.mu{color:var(--mu);font-size:12px}
+.st{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px}.pending{background:var(--wa)}.completed{background:var(--ok)}.rejected{background:var(--er)}
+.th{max-width:130px;border-radius:8px;margin:6px 0;display:block;cursor:zoom-in}a{color:#b9a4ff}
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;place-items:center;z-index:20}#ov.on{display:grid}#ov img{max-width:96%;max-height:92%}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#4b2db3;color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:30}
+</style></head><body>
+<header><div class="w"><b>⚙ Svexo Admin</b><button class="btn s o" id="out" style="display:none">Logout</button></div></header>
+<main class="w" id="app"></main><div id="ov"></div><div id="toast"></div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,collection,doc,updateDoc,query,orderBy,limit,onSnapshot} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+const ADMIN="ffcrs139@gmail.com"; // ← तपाईंको एडमिन इमेल (Firestore rules मा पनि यही हुनुपर्छ)
+const app=initializeApp({apiKey:"AIzaSyBUyJKHDnuhWuF1RFwHdni3V23Mb2Gn91M",authDomain:"svexo-topup.firebaseapp.com",projectId:"svexo-topup",storageBucket:"svexo-topup.firebasestorage.app",messagingSenderId:"1059571312316",appId:"1:1059571312316:web:c70df2ee29c13f748112b9"});
+const auth=getAuth(app),db=getFirestore(app);
+const PK=[["115",110],["240",220],["355",330],["480",440],["610",550],["725",670],["850",820],["965",910],["1090",1000],["1240",1050],["2530",2060],["5060",4100],["wk",210],["mo",1030]];
+const pkn=i=>{const p=PK[i];return !p?"?":p[0]=="wk"?"Weekly (445 💎)":p[0]=="mo"?"Monthly (2500 💎)":p[0]+" 💎"};
+const price=o=>PK[o.pk]?PK[o.pk][1]:0;
+const LB={pending:"पर्खिरहेको / Pending",completed:"सम्पन्न / Completed",rejected:"अस्वीकृत / Rejected"};
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safe=u=>/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(u||"");
+const toast=m=>{const e=$("#toast");e.textContent=m;e.style.display="block";setTimeout(()=>e.style.display="none",3000)};
+function beep(){try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=880;g.gain.value=.15;o.start();o.stop(c.currentTime+.35)}catch(e){}}
+let user=null,orders=[],flt="pending",unsub=null,first=true;
+function login(msg){$("#out").style.display="none";$("#app").innerHTML=`<div class="card" style="margin-top:40px"><h2>Admin Login</h2>${msg?`<p style="color:var(--er)">${esc(msg)}</p>`:""}<label class="mu">Email</label><input id="e" type="email"><label class="mu">Password</label><input id="p" type="password"><button class="btn" id="go">Login</button></div>`}
+onAuthStateChanged(auth,u=>{if(unsub){unsub();unsub=null}first=true;
+  if(!u){user=null;return login()}
+  if((u.email||"").toLowerCase()!==ADMIN.toLowerCase()){signOut(auth);return login("यो खाता एडमिन होइन। / Not an admin account.")}
+  user=u;$("#out").style.display="";
+  unsub=onSnapshot(query(collection(db,"orders"),orderBy("at","desc"),limit(200)),s=>{
+    if(!first)s.docChanges().forEach(c=>{if(c.type=="added"&&c.doc.data().status=="pending"){beep();toast("🔔 नयाँ अर्डर / New order")}});first=false;
+    orders=s.docs.map(d=>({id:d.id,...d.data()}));draw()},e=>toast("Error: "+e.code))});
+function draw(){if(!user)return;const pn=orders.filter(o=>o.status=="pending"),f=orders.filter(o=>flt=="all"||o.status==flt);
+  $("#app").innerHTML=`<div class="card"><div class="stats"><div><b>${orders.length}</b>Orders</div><div><b style="color:var(--wa)">${pn.length}</b>Pending</div><div><b>Rs ${orders.filter(o=>o.status=="completed").reduce((s,o)=>s+price(o),0)}</b>Revenue</div></div></div>
+  <div class="card"><div class="tabs">${["pending","completed","rejected","all"].map(x=>`<button data-f="${x}" class="${flt==x?"on":""}">${x}</button>`).join("")}</div>
+  ${f.length?f.map(o=>`<div class="ord"><div class="row"><b>${pkn(o.pk)} • Rs ${price(o)}</b><span class="st ${esc(o.status)}">${LB[o.status]||esc(o.status)}</span></div>
+  <div>UID: <b>${esc(o.ffid)}</b></div><div class="mu">${esc(o.name)} • ${esc(o.email)}${o.ph?` • <a href="https://wa.me/977${esc(o.ph)}" target="_blank" rel="noopener">WhatsApp</a>`:""}</div>
+  <div class="mu">Txn: ${esc(o.trx)} • ${new Date(o.at).toLocaleString()}</div>
+  ${o.status=="pending"&&safe(o.shot)?`<img class="th" data-v="${esc(o.id)}" src="${o.shot}">`:""}
+  ${o.status=="pending"?`<div class="row" style="margin-top:8px"><button class="btn s g" data-a="${esc(o.id)}">भुक्तानी भयो ✓ Payment done</button><button class="btn s r" data-r="${esc(o.id)}">अस्वीकार Reject</button></div>`:""}</div>`).join(""):`<p class="mu">कुनै अर्डर छैन / No orders</p>`}</div>`}
+document.addEventListener("click",async e=>{
+  if(e.target.id=="ov"){$("#ov").className="";return}
+  if(e.target.dataset.v){const o=orders.find(x=>x.id==e.target.dataset.v);$("#ov").innerHTML=`<img src="${o.shot}">`;$("#ov").className="on";return}
+  const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+  if(b.id=="go")try{await signInWithEmailAndPassword(auth,$("#e").value.trim(),$("#p").value)}catch(x){login("इमेल वा पासवर्ड मिलेन / Wrong email or password")}
+  else if(b.id=="out")signOut(auth);else if(d.f){flt=d.f;draw()}
+  else if(d.a&&confirm("भुक्तानी जाँच गरेर डायमन्ड पठाउनुभयो? / Payment verified and diamonds sent?"))try{await updateDoc(doc(db,"orders",d.a),{status:"completed",doneAt:Date.now()})}catch(x){toast("Error: "+x.code)}
+  else if(d.r&&confirm("अस्वीकार गर्ने? / Reject this order?"))try{await updateDoc(doc(db,"orders",d.r),{status:"rejected",doneAt:Date.now()})}catch(x){toast("Error: "+x.code)}});
+</script></body></html>
